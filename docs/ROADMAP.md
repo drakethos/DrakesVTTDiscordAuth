@@ -4,7 +4,8 @@
 - [x] Auto-create + auto-login Foundry users (no manual linking)
 - [x] Seeder adds GateBot to every world automatically
 - [x] Live verification of provisioning + loginAs on Foundry v14 (see JOURNAL)
-- [ ] Live browser flow through nginx + Discord OAuth
+- [x] Gate enforced through nginx (verified from outside)
+- [ ] Full browser sign-in verified by a real Discord account
 - [ ] Tiered access: GM/assistant Discord roles → Foundry roles
 - [ ] Auto-assign owner of a starter character / actor to the new user
 - [ ] Re-check Discord roles during a session (bot token) and kick on removal

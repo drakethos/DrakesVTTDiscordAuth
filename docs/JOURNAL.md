@@ -4,6 +4,13 @@ Newest first. Each entry: what changed, why, how it was verified. Keep it honest
 record failures and unverified assumptions too.
 
 ## 2026-12-21
+- **Went live** on the live site: nginx `auth_request` applied to the shared proxy (backup of the
+  prior site file kept; `nginx -t` first, then reload). Verified from the public internet: `/`, `/join`,
+  `/api/status`, `/socket.io/` all 302 to `/_gate/login` without a gate cookie; the login redirect goes to
+  Discord with the right redirect URI and a `state` cookie; unrelated sites unaffected.
+- **Bug found live**: `return 302 /_gate/login` made nginx emit the *internal* listen port (`:8443`) in the
+  Location header. Fix: absolute `https://$host/_gate/login`. Snippet updated.
+  Still to confirm by hand: a complete Discord sign-in in a browser.
 - **Live verification on Foundry v14 build 371 (test world)** — passed, through the gate's own code on the VPS:
   seeded GateBot record accepted by Foundry; GateBot login works; user creation over the world socket
   works; `loginAs` returns a session for the new user; test user deleted again via socket (`delete` op).
