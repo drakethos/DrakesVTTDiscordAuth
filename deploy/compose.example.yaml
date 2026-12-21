@@ -1,0 +1,29 @@
+# Copy to compose.yaml next to Dockerfile, gate.env and config.json.
+services:
+  vtt-gate:
+    build: .
+    image: vtt-gate:local
+    container_name: vtt-gate
+    network_mode: host            # needs Foundry on 127.0.0.1:30000; listens on 127.0.0.1:8790
+    restart: unless-stopped
+    user: "10003:10003"
+    env_file: [./gate.env]
+    volumes:
+      - ./config.json:/app/config.json:ro
+      - ./data:/data              # chown 10003:10003
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 64m
+  gatebot-seeder:                 # adds the GateBot GM user to every world
+    image: vtt-gate:local
+    container_name: vtt-gate-seeder
+    network_mode: none
+    restart: unless-stopped
+    user: "1000:1000"             # MUST match the owner of Foundry's worlds folder
+    env_file: [./gate.env]
+    entrypoint: ["node", "seed_gatebot.mjs", "/worlds", "--watch"]
+    volumes:
+      - /path/to/foundry/data/Data/worlds:/worlds
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 96m
