@@ -4,6 +4,9 @@ Newest first. Each entry: what changed, why, how it was verified. Keep it honest
 record failures and unverified assumptions too.
 
 ## 2026-12-21
+- **Verified end to end in a real browser** (Firefox private window, existing Discord session): Discord login ->
+  role check -> Foundry user created -> landed in the world as that user, no Foundry login screen. The
+  SameSite interstitial fix works.
 - **First real browser sign-in**: Discord login worked and the user was created, but Foundry then showed
   its own login screen. Cause (verified from the live cookie): Foundry's `session` cookie is
   `SameSite=Strict`; a redirect chain that starts at discord.com is cross-site, so the browser did not send
