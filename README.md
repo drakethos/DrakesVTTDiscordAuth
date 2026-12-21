@@ -11,7 +11,7 @@ Sign in to Foundry VTT with Discord. Role-gated, zero manual user management:
 It works by wrapping Foundry (reverse-proxy `auth_request` + a Discord OAuth gate + a
 service GM account), not by patching it — see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-**Status:** working prototype, Foundry v14 build 371. See [docs/JOURNAL.md](docs/JOURNAL.md)
+Licensed MIT. **Status:** working prototype, Foundry v14 build 371. See [docs/JOURNAL.md](docs/JOURNAL.md)
 for what's done, what's verified live, and what's next.
 
 ## Docs

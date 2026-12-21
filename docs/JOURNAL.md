@@ -4,6 +4,7 @@ Newest first. Each entry: what changed, why, how it was verified. Keep it honest
 record failures and unverified assumptions too.
 
 ## 2026-12-21
+- **Published**: repo made public under the MIT license (history scanned first: no IDs, IPs or secrets).
 - **Seeder**: added `seed_gatebot.mjs` + `gatebot-seeder` service. Why: GateBot must exist in
   every world; per-world manual creation defeats automation. Verified: rehearsal on a copy of
   the test world created the user then reported `ok` on re-run; real world seeded after a backup

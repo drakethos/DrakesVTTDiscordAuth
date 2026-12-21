@@ -8,4 +8,5 @@
 - [ ] Auto-assign owner of a starter character / actor to the new user
 - [ ] Re-check Discord roles during a session (bot token) and kick on removal
 - [ ] Optional Foundry companion module: show Discord name/avatar, link UI
-- [ ] Publish package/images; pick a license
+- [x] MIT license
+- [ ] Publish prebuilt images
