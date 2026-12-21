@@ -23,3 +23,8 @@ fragile part of the project. See `docs/UPGRADING.md`.
   lastModifiedBy, compendiumSource, duplicateSource, exportSource}}`
 - **Password hash**: `pbkdf2Sync(password, salt, 1000, 64, "sha512")` hex; salt = 64 random hex chars.
 - A launched world holds the LevelDB `LOCK`; only unlaunched worlds can be written directly.
+
+- **Session cookie is `SameSite=Strict`** (plus `Secure`, `HttpOnly`, 24 h). Never hand it to the browser on a
+  redirect that began on another site (e.g. the Discord callback chain): it will not be sent and the player lands
+  on /join. Set it on a 200 page and navigate from there.
+- Login rotates the session id; `Set-Cookie` may contain several `session=`/`device-*` cookies — use the last `session=`.

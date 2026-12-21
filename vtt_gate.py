@@ -345,6 +345,12 @@ a.b{{display:inline-block;margin-top:1rem;padding:.7rem 1.2rem;background:#5865f
 border-radius:6px;text-decoration:none}}</style><main><h1>{title}</h1><p>{body}</p>{extra}</main>"""
 
 
+ENTER_PAGE = (b"<!doctype html><meta charset=utf-8><meta http-equiv=refresh content='0;url=/game'>"
+              b"<title>Entering\xe2\x80\xa6</title><body style='background:#14110f;color:#eee;font:16px system-ui;"
+              b"display:grid;place-items:center;min-height:100vh;margin:0'>Entering the game\xe2\x80\xa6"
+              b"<script>location.replace('/game')</script>")
+
+
 def page(title: str, body: str, extra: str = "") -> bytes:
     esc = lambda s: s.replace("&", "&amp;").replace("<", "&lt;")
     return PAGE.format(title=esc(title), body=esc(body), extra=extra).encode()
@@ -430,7 +436,10 @@ class App:
             sys.stderr.write(f"enter failed: {e}\n")
             return 502, [], page("Couldn't enter the game", "Something went wrong talking to Foundry. "
                                  "Tell the GM and try again in a minute.")
-        return 302, [("Location", "/game")] + [("Set-Cookie", c) for c in cookies_out], b""
+        # Foundry's session cookie is SameSite=Strict. A 302 chain that began at Discord is
+        # cross-site, so the browser would NOT send it on the hop to /game and Foundry would
+        # show its login screen. Land on a same-site page first; its own navigation is same-site.
+        return 200, [("Set-Cookie", c) for c in cookies_out], ENTER_PAGE
 
 
 def make_handler(app: App):

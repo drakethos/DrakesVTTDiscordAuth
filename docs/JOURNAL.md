@@ -4,6 +4,11 @@ Newest first. Each entry: what changed, why, how it was verified. Keep it honest
 record failures and unverified assumptions too.
 
 ## 2026-12-21
+- **First real browser sign-in**: Discord login worked and the user was created, but Foundry then showed
+  its own login screen. Cause (verified from the live cookie): Foundry's `session` cookie is
+  `SameSite=Strict`; a redirect chain that starts at discord.com is cross-site, so the browser did not send
+  it on the hop to `/game`. Fix: `/_gate/enter` now answers 200 with a tiny same-site page that navigates to
+  `/game` (meta refresh + JS). Lesson recorded in FOUNDRY-INTERNALS.
 - **Went live** on the live site: nginx `auth_request` applied to the shared proxy (backup of the
   prior site file kept; `nginx -t` first, then reload). Verified from the public internet: `/`, `/join`,
   `/api/status`, `/socket.io/` all 302 to `/_gate/login` without a gate cookie; the login redirect goes to

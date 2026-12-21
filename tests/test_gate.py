@@ -61,9 +61,9 @@ class T(unittest.TestCase):
         f = FakeFoundry(); a = self.app(["GATE", "SQUAD"], foundry=f)
         sess = self.session(a)
         self.assertEqual(sess["worlds"], ["w1"])
-        status, headers, _ = a.enter(sess)
-        self.assertEqual((status, f.created), (302, [("Bob", 1)]))
-        self.assertIn(("Location", "/game"), headers)
+        status, headers, body = a.enter(sess)
+        self.assertEqual((status, f.created), (200, [("Bob", 1)]))
+        self.assertIn(b"/game", body)
         self.assertIn(("Set-Cookie", "session=u1; HttpOnly"), headers)
         a.enter(sess)                      # second visit: no new user
         self.assertEqual(len(f.created), 1)
@@ -72,7 +72,7 @@ class T(unittest.TestCase):
         f = FakeFoundry(); a = self.app(["GATE", "SQUAD"], foundry=f)
         sess = self.session(a); a.enter(sess)
         f.users.clear()                    # GM deleted the user inside Foundry
-        self.assertEqual(a.enter(sess)[0], 302)
+        self.assertEqual(a.enter(sess)[0], 200)
         self.assertEqual(len(f.created), 2)
 
     def test_world_not_running(self):
