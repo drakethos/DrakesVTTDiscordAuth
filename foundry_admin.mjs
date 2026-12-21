@@ -1,6 +1,6 @@
 // Creates a Foundry user over the world socket using an already-authenticated GM session.
 // stdin : {"op":"create"|"lookup","url","host","cookie", ...}
-//   create: name, role, password   lookup: name (finds a user id via the join page socket)
+//   create: name, role, password   delete: id   lookup: name (finds a user id via the join page socket)
 // stdout: {"ok":true,"id":"..."} or {"ok":false,"error":"..."}
 import { io } from "socket.io-client";
 
@@ -34,6 +34,10 @@ socket.on("session", (s) => {
     });
   }
   if (!s || !s.userId) return done({ ok: false, error: "socket session has no user (is GateBot a GM in the active world?)" });
+  if (input.op === "delete") {
+    return socket.emit("modifyDocument", { type: "User", action: "delete", operation: { ids: [input.id], render: false } },
+      (res) => done(res?.error ? { ok: false, error: res.error.message || String(res.error) } : { ok: true, id: input.id }));
+  }
   socket.emit("modifyDocument", {
     type: "User",
     action: "create",

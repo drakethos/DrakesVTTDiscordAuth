@@ -4,6 +4,13 @@ Newest first. Each entry: what changed, why, how it was verified. Keep it honest
 record failures and unverified assumptions too.
 
 ## 2026-12-21
+- **Live verification on Foundry v14 build 371 (test world)** — passed, through the gate's own code on the VPS:
+  seeded GateBot record accepted by Foundry; GateBot login works; user creation over the world socket
+  works; `loginAs` returns a session for the new user; test user deleted again via socket (`delete` op).
+  Not yet exercised: the full browser flow (Discord OAuth -> /_gate/enter), nginx `auth_request`.
+- **Bug found live**: Foundry sends several `Set-Cookie` headers and rotates the session id during
+  login; the gate took the first cookie (stale). Fix: pick the *last* `session=`. Unit tests could not
+  catch this (mocks) — keep a live smoke test in the upgrade checklist.
 - **Published**: repo made public under the MIT license (history scanned first: no IDs, IPs or secrets).
 - **Seeder**: added `seed_gatebot.mjs` + `gatebot-seeder` service. Why: GateBot must exist in
   every world; per-world manual creation defeats automation. Verified: rehearsal on a copy of

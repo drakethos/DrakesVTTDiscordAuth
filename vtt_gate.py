@@ -223,6 +223,15 @@ def _cookie_pair(set_cookie: str) -> str:
     return set_cookie.split(";", 1)[0]
 
 
+def _session_cookie(set_cookies: list[str]) -> str | None:
+    """Foundry sends several Set-Cookie headers (session, device-*) and may rotate the session
+    id during login, so the LAST `session=` wins."""
+    for c in reversed(set_cookies):
+        if c.startswith("session="):
+            return _cookie_pair(c)
+    return None
+
+
 class Foundry:
     """Server-side Foundry client. One GM service user (GateBot) does everything:
     it creates player users over the socket and then `loginAs` them for the browser."""
@@ -283,9 +292,10 @@ class Foundry:
         h = self._headers()
         h.update({"Sec-Fetch-Dest": "document", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Site": "none"})
         status, _, cks = self._open(urllib.request.Request(f"{self.cfg.foundry_url}/join", headers=h))
-        if not cks:
+        ck = _session_cookie(cks)
+        if not ck:
             raise FoundryError(f"no anonymous session from /join (status {status})")
-        return _cookie_pair(cks[0])
+        return ck
 
     def gate_user_id(self) -> str:
         if not self._gate_id:
@@ -296,9 +306,10 @@ class Foundry:
     def gm_session(self) -> str:
         js, cks = self._post_join({"action": "join", "userId": self.gate_user_id(),
                                    "password": self.cfg.gate_password})
-        if js.get("status") != "success" or not cks:
+        ck = _session_cookie(cks)
+        if js.get("status") != "success" or not ck:
             raise FoundryError("GateBot login failed (check FOUNDRY_GATE_PASSWORD; GateBot must be a GM)")
-        return _cookie_pair(cks[0])
+        return ck
 
     def provision(self, display_name: str, discord_id: str, role: int) -> tuple[str, str]:
         """Create a Foundry user for a new player. Returns (user_id, final_name)."""
@@ -312,6 +323,9 @@ class Foundry:
             except FoundryError as e:
                 last = str(e)
         raise FoundryError(last)
+
+    def delete_user(self, user_id: str) -> None:
+        self._admin({"op": "delete", "cookie": self.gm_session(), "id": user_id})
 
     def login_as(self, user_id: str) -> list[str] | None:
         """Fresh GateBot session -> loginAs(target). Returns Set-Cookie values for the browser,
