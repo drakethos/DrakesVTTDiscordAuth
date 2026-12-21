@@ -59,7 +59,8 @@ class Config:
         self.gate_role_id = str(raw.get("gate_role_id", ""))
         self.games = [
             {"name": g["name"], "world": g["world"], "role_id": str(g["role_id"]),
-             "foundry_role": int(g.get("foundry_role", 1))}
+             "foundry_role": int(g.get("foundry_role", 1)),
+             "gm_role_id": str(g.get("gm_role_id", ""))}
             for g in raw["games"]
         ]
         self.gate_user = raw.get("foundry_gate_user", "GateBot")
@@ -88,8 +89,15 @@ class Config:
         return out
 
     def game_for_roles(self, roles: list[str]) -> list[dict]:
+        """Games the member can enter, each with `effective_role` (Foundry role): Gamemaster (4)
+        if they hold the game's GM role, otherwise the game's normal player role."""
         have = set(roles)
-        return [g for g in self.games if g["role_id"] in have]
+        out = []
+        for g in self.games:
+            gm = bool(g["gm_role_id"]) and g["gm_role_id"] in have
+            if gm or g["role_id"] in have:
+                out.append({**g, "effective_role": 4 if gm else g["foundry_role"]})
+        return out
 
 
 # ---------------------------------------------------------------- signed tokens
@@ -133,17 +141,25 @@ class Store:
             CREATE TABLE IF NOT EXISTS players (
               discord_id TEXT NOT NULL, world TEXT NOT NULL,
               foundry_user_id TEXT NOT NULL, foundry_name TEXT NOT NULL,
+              foundry_role INTEGER NOT NULL DEFAULT 1,
               PRIMARY KEY (discord_id, world));
             CREATE TABLE IF NOT EXISTS logins (
               discord_id TEXT, username TEXT, ts INTEGER, outcome TEXT);
             """
         )
+        try:  # databases created before roles were tracked
+            self.db.execute("ALTER TABLE players ADD COLUMN foundry_role INTEGER NOT NULL DEFAULT 1")
+            self.db.commit()
+        except sqlite3.OperationalError:
+            pass
 
-    def link(self, discord_id: str, world: str, user_id: str, name: str) -> None:
+    def link(self, discord_id: str, world: str, user_id: str, name: str, role: int = 1) -> None:
         self.db.execute(
-            "INSERT INTO players VALUES (?,?,?,?) ON CONFLICT(discord_id, world) DO UPDATE SET "
-            "foundry_user_id=excluded.foundry_user_id, foundry_name=excluded.foundry_name",
-            (discord_id, world, user_id, name),
+            "INSERT INTO players (discord_id, world, foundry_user_id, foundry_name, foundry_role) "
+            "VALUES (?,?,?,?,?) ON CONFLICT(discord_id, world) DO UPDATE SET "
+            "foundry_user_id=excluded.foundry_user_id, foundry_name=excluded.foundry_name, "
+            "foundry_role=excluded.foundry_role",
+            (discord_id, world, user_id, name, role),
         )
         self.db.commit()
 
@@ -324,6 +340,12 @@ class Foundry:
                 last = str(e)
         raise FoundryError(last)
 
+    def update_user(self, user_id: str, changes: dict) -> None:
+        self._admin({"op": "update", "cookie": self.gm_session(), "id": user_id, "changes": changes})
+
+    def set_role(self, user_id: str, role: int) -> None:
+        self.update_user(user_id, {"role": role})
+
     def delete_user(self, user_id: str) -> None:
         self._admin({"op": "delete", "cookie": self.gm_session(), "id": user_id})
 
@@ -407,6 +429,7 @@ class App:
             return 403, [], page("No access", "You don't have a role that unlocks a game. Ask in the Discord server.")
         self.store.audit(uid, uname, "ok:" + ",".join(g["world"] for g in games))
         claims = {"uid": uid, "name": uname, "worlds": [g["world"] for g in games],
+                  "roles": {g["world"]: g["effective_role"] for g in games},
                   "exp": time.time() + self.cfg.session_hours * 3600}
         ck = f"{GATE_COOKIE}={sign(claims, self.cfg.session_secret)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age={int(self.cfg.session_hours*3600)}"
         clear = f"{STATE_COOKIE}=; Path=/_gate; Max-Age=0"
@@ -422,13 +445,17 @@ class App:
         world = game["world"]
         try:
             with self._lock:  # one provisioning at a time; avoids duplicate users on double-click
+                role = sess.get("roles", {}).get(world, game["foundry_role"])
                 link = self.store.get_link(sess["uid"], world)
+                if link and link["foundry_role"] != role:  # Discord roles changed: promote/demote in Foundry
+                    self.foundry.set_role(link["foundry_user_id"], role)
+                    self.store.link(sess["uid"], world, link["foundry_user_id"], link["foundry_name"], role)
                 cookies_out = self.foundry.login_as(link["foundry_user_id"]) if link else None
                 if cookies_out is None:
                     if link:  # user was deleted inside Foundry: recreate
                         self.store.unlink(sess["uid"], world)
-                    uid, name = self.foundry.provision(sess.get("name") or "Player", sess["uid"], game["foundry_role"])
-                    self.store.link(sess["uid"], world, uid, name)
+                    uid, name = self.foundry.provision(sess.get("name") or "Player", sess["uid"], role)
+                    self.store.link(sess["uid"], world, uid, name, role)
                     cookies_out = self.foundry.login_as(uid)
                     if cookies_out is None:
                         raise FoundryError("loginAs refused for a freshly created user")

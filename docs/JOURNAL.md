@@ -4,6 +4,14 @@ Newest first. Each entry: what changed, why, how it was verified. Keep it honest
 record failures and unverified assumptions too.
 
 ## 2026-12-21
+- **GM mapping**: per-game `gm_role_id`. Holding it makes the player's Foundry user a Gamemaster (role 4); it also
+  grants entry to that game by itself. Roles are reconciled on every login (promote/demote via socket `update`),
+  and the player's role is stored in the `players` table (auto-migrated). Needs the Discord GM role id in the
+  deployed config before it does anything; empty = disabled. Unit tests: 12 pass (mocks).
+- **Avatar error reported by the first real player** ("avatar: does not have a valid file extension" on saving
+  User Configuration). Our created user was structurally identical to Foundry's own Gamemaster (`avatar: null`),
+  so the cause looks like Foundry's form handling of a null avatar. Mitigation: new users are created with
+  `icons/svg/mystery-man.svg`; the existing user was patched. Not yet confirmed to fix the form error.
 - **Verified end to end in a real browser** (Firefox private window, existing Discord session): Discord login ->
   role check -> Foundry user created -> landed in the world as that user, no Foundry login screen. The
   SameSite interstitial fix works.

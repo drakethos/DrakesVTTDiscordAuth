@@ -3,7 +3,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import vtt_gate as g
 
 RAW = {"public_base_url": "https://vtt.example.net", "discord_guild_id": "1", "gate_role_id": "GATE",
-       "games": [{"name": "Squad", "world": "w1", "role_id": "SQUAD"}]}
+       "games": [{"name": "Squad", "world": "w1", "role_id": "SQUAD", "gm_role_id": "GM"}]}
 ENV = {"DISCORD_CLIENT_ID": "x", "DISCORD_CLIENT_SECRET": "y", "VTT_GATE_SESSION_SECRET": "s" * 40,
        "FOUNDRY_GATE_PASSWORD": "gp"}
 
@@ -18,11 +18,13 @@ class FakeDiscord:
 class FakeFoundry:
     def __init__(self, world="w1"):
         self.world, self.created, self.users, self.fail_provision = world, [], set(), False
+        self.role_changes = []
     def active_world(self): return self.world
     def provision(self, name, did, role):
         if self.fail_provision: raise g.FoundryError("boom")
         uid = f"u{len(self.created)+1}"; self.created.append((name, role)); self.users.add(uid)
         return uid, name
+    def set_role(self, uid, role): self.role_changes.append((uid, role))
     def login_as(self, uid):
         return ["session=%s; HttpOnly" % uid] if uid in self.users else None
 
@@ -74,6 +76,20 @@ class T(unittest.TestCase):
         f.users.clear()                    # GM deleted the user inside Foundry
         self.assertEqual(a.enter(sess)[0], 200)
         self.assertEqual(len(f.created), 2)
+
+    def test_gm_role_gets_gamemaster_even_without_player_role(self):
+        f = FakeFoundry(); a = self.app(["GATE", "GM"], foundry=f)
+        a.enter(self.session(a))
+        self.assertEqual(f.created, [("Bob", 4)])
+
+    def test_promotion_updates_existing_user(self):
+        f = FakeFoundry()
+        a = self.app(["GATE", "SQUAD"], foundry=f); a.enter(self.session(a))        # joins as player
+        a.discord = FakeDiscord({"roles": ["GATE", "SQUAD", "GM"]})                 # later gets GM role
+        a.enter(self.session(a))
+        self.assertEqual(f.role_changes, [("u1", 4)])
+        a.enter(self.session(a))                                                     # no repeat update
+        self.assertEqual(len(f.role_changes), 1)
 
     def test_world_not_running(self):
         a = self.app(["GATE", "SQUAD"], foundry=FakeFoundry(world=None))
