@@ -4,6 +4,7 @@ Newest first. Each entry: what changed, why, how it was verified. Keep it honest
 record failures and unverified assumptions too.
 
 ## 2026-12-22
+- **Owner access**: new `owner_user_ids` (Discord user IDs) makes the maintainer Gamemaster in whatever world is running, skipping role checks, so new or unlisted worlds cannot lock them out. 15 mock tests pass; deployed with one owner, `/healthz` 200. SSH tunnel to port 30000 answers `/join` (not yet tried in a browser). Known gap: a visitor who already holds a gate cookie reaches Foundry's own join screen from `/`; `/_gate/enter` logs them in.
 - **Locked out after switching worlds**: Foundry was running a second test world that had no entry in the gate config, so sign-in ended on "Game not running". Added that world on the live server for GM roles only (empty `role_id` admits no players). Previous config kept as `a config backup`. Checked: `/healthz` 200, GateBot lookup and login work in that world. Each world people should reach needs its own `games[]` entry.
 
 ## 2026-12-21

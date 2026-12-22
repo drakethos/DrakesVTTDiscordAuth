@@ -32,3 +32,16 @@ Add `gm_role_id` to a game in `config.json`: one Discord role ID, or a list such
 `["ACTIVE_GM_ROLE_ID", "GM_ROLE_ID"]`. Members holding any of them sign in as Foundry Gamemaster.
 Roles are re-checked at each sign-in, so removing the role demotes the player at their next login.
 Restart the gate after editing the config.
+
+## Owner access and backup route
+
+`owner_user_ids` lists Discord **user** IDs (not roles). An owner signs in as Gamemaster to whichever
+world is running, with no `games[]` entry or role needed. With no world running they get a link to
+Foundry's setup screen (still protected by the Foundry administrator password). To switch worlds:
+in game, Return to Setup, launch the other world, then open `/_gate/enter`.
+
+If Discord or the gate is down, reach Foundry directly over SSH and use a Foundry password:
+
+    ssh -N -L 30000:127.0.0.1:30000 root@YOUR_SERVER
+
+then open http://localhost:30000.

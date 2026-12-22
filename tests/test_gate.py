@@ -59,6 +59,21 @@ class T(unittest.TestCase):
         cookie = [v for k, v in headers if k == "Set-Cookie" and v.startswith(g.GATE_COOKIE)][0].split(";")[0]
         return a.session_from(cookie)
 
+    def test_owner_is_gm_in_any_running_world_without_roles(self):
+        for in_guild in (True, False):
+            f = FakeFoundry(world="unlisted")
+            a = g.App(g.Config({**RAW, "owner_user_ids": ["42"]}, ENV), g.Store(":memory:"),
+                      FakeDiscord({"roles": []} if in_guild else None), f)
+            self.assertEqual(a.enter(self.session(a))[0], 200)
+            self.assertEqual(f.created, [("Bob", 4)])
+
+    def test_owner_with_no_world_is_sent_to_setup(self):
+        a = g.App(g.Config({**RAW, "owner_user_ids": ["42"]}, ENV), g.Store(":memory:"),
+                  FakeDiscord({"roles": []}), FakeFoundry(world=None))
+        status, _, body = a.enter(self.session(a))
+        self.assertEqual(status, 200)
+        self.assertIn(b'href="/setup"', body)
+
     def test_first_login_autocreates_then_reuses(self):
         f = FakeFoundry(); a = self.app(["GATE", "SQUAD"], foundry=f)
         sess = self.session(a)

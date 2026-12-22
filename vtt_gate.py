@@ -63,6 +63,8 @@ class Config:
         self.guild_id = str(raw["discord_guild_id"])
         # Site-wide gate: without this role you never get past authentication.
         self.gate_role_id = str(raw.get("gate_role_id", ""))
+        # Owners (Discord USER ids, not roles): Gamemaster in whichever world is running.
+        self.owner_ids = _role_list(raw.get("owner_user_ids"))
         self.games = [
             {"name": g["name"], "world": g["world"], "role_id": str(g["role_id"]),
              "foundry_role": int(g.get("foundry_role", 1)),
@@ -421,19 +423,22 @@ class App:
         except DiscordError:
             return 502, [], page("Discord error", "Could not reach Discord. Try again shortly.")
         uid, uname = me["id"], me.get("global_name") or me.get("username", "")
+        owner = uid in self.cfg.owner_ids
+        if owner:  # skips guild and role checks: the way back in if roles are misconfigured
+            member = member or {}
         if member is None:
             self.store.audit(uid, uname, "not_in_guild")
             return 403, [], page("Not a member", "Your Discord account isn't in the Drake's Workshop server.")
         games = self.cfg.game_for_roles(member.get("roles", []))
         roles = member.get("roles", [])
-        if self.cfg.gate_role_id and self.cfg.gate_role_id not in roles:
+        if not owner and self.cfg.gate_role_id and self.cfg.gate_role_id not in roles:
             self.store.audit(uid, uname, "no_gate_role")
             return 403, [], page("No access", "This site is for approved Drake's Workshop members only. "
                                  "Ask in the Discord server for access.")
-        if not games:
+        if not owner and not games:
             self.store.audit(uid, uname, "no_role")
             return 403, [], page("No access", "You don't have a role that unlocks a game. Ask in the Discord server.")
-        self.store.audit(uid, uname, "ok:" + ",".join(g["world"] for g in games))
+        self.store.audit(uid, uname, "ok:owner" if owner else "ok:" + ",".join(g["world"] for g in games))
         claims = {"uid": uid, "name": uname, "worlds": [g["world"] for g in games],
                   "roles": {g["world"]: g["effective_role"] for g in games},
                   "exp": time.time() + self.cfg.session_hours * 3600}
@@ -445,13 +450,20 @@ class App:
         """Log the player into Foundry, creating their Foundry user on first visit."""
         active = self.foundry.active_world()
         game = next((g for g in self.cfg.games if g["world"] in sess["worlds"] and g["world"] == active), None)
+        owner = sess["uid"] in self.cfg.owner_ids
+        if owner:
+            if not active:
+                return 200, [], page("No world is running", "Open Foundry's setup screen to launch one. "
+                                     "It asks for your Foundry administrator password.",
+                                     '<a class=b href="/setup">Go to setup</a>')
+            game = {"world": active, "foundry_role": 4}
         if not game:
             return 503, [], page("Game not running",
                                  "The world for your game isn't running right now. Ask the GM to launch it.")
         world = game["world"]
         try:
             with self._lock:  # one provisioning at a time; avoids duplicate users on double-click
-                role = sess.get("roles", {}).get(world, game["foundry_role"])
+                role = 4 if owner else sess.get("roles", {}).get(world, game["foundry_role"])
                 link = self.store.get_link(sess["uid"], world)
                 if link and link["foundry_role"] != role:  # Discord roles changed: promote/demote in Foundry
                     self.foundry.set_role(link["foundry_user_id"], role)

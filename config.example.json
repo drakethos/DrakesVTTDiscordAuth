@@ -6,6 +6,7 @@
   "db_path": "/data/gate.db",
   "session_hours": 12,
   "discord_guild_id": "YOUR_GUILD_ID",
+  "owner_user_ids": [],
   "gate_role_id": "ROLE_ID_REQUIRED_FOR_ANY_ACCESS",
   "games": [
     {
