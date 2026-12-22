@@ -96,6 +96,26 @@ class T(unittest.TestCase):
             self.assertEqual(a.backup_login("no", "https://vtt.example.net", "ip")[0], 403)
         self.assertEqual(a.backup_login("correct horse battery", "https://vtt.example.net", "ip")[0], 429)
 
+    def test_only_discord_owner_can_set_backup_password(self):
+        a = g.App(g.Config({**RAW, "owner_user_ids": ["42"]}, ENV), g.Store(":memory:"),
+                  FakeDiscord({"roles": []}), FakeFoundry())
+        origin, pw = "https://vtt.example.net", "correct horse battery"
+        for sess in (None, {"uid": "7"}, {"uid": "backup"}):
+            self.assertEqual(a.set_password(sess, pw, pw, origin)[0], 403)
+        owner = {"uid": "42", "name": "Bob"}
+        self.assertEqual(a.set_password(owner, pw, pw, "https://evil.example")[0], 403)
+        self.assertEqual(a.set_password(owner, "short", "short", origin)[0], 400)
+        self.assertEqual(a.set_password(owner, pw, pw + "x", origin)[0], 400)
+        self.assertIsNone(a.store.backup_hash())
+        self.assertEqual(a.set_password(owner, pw, pw, origin)[0], 200)
+        self.assertEqual(a.backup_login(pw, origin, "ip")[0], 303)
+
+    def test_foundry_logout_is_recognised(self):
+        a = self.app([])
+        self.assertTrue(a.left_game("https://vtt.example.net/game"))
+        for ref in (None, "", "https://vtt.example.net/setup", "https://evil.example/game"):
+            self.assertFalse(a.left_game(ref))
+
     def test_first_login_autocreates_then_reuses(self):
         f = FakeFoundry(); a = self.app(["GATE", "SQUAD"], foundry=f)
         sess = self.session(a)

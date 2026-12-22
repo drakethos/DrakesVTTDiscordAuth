@@ -52,7 +52,8 @@ then open http://localhost:30000.
 password screen (`/join?manual`) and sign out (`/_gate/logout`).
 
 The backup sign-in works without Discord and is **off until you set a password** on the server
-(12+ characters, stored as a salted scrypt hash):
+(12+ characters, stored as a salted scrypt hash). An owner signed in with Discord can set it on the website at
+`/_gate/password`, or use the command line:
 
     docker exec -it vtt-gate python3 /app/vtt_gate.py set-backup-password
     docker exec -it vtt-gate python3 /app/vtt_gate.py clear-backup-password   # turn it off again

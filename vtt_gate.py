@@ -449,6 +449,13 @@ BACKUP_FORM = ('<form method=post action="/_gate/backup"><input type=password na
                'autocomplete=current-password aria-label="Backup password"><br><button class=b>Sign in</button></form>')
 
 
+SET_PASSWORD_FORM = ('<form method=post action="/_gate/password">'
+                     '<input type=password name=password required autocomplete=new-password placeholder="New password" '
+                     'aria-label="New password"><br><br>'
+                     '<input type=password name=again required autocomplete=new-password placeholder="Type it again" '
+                     'aria-label="Type it again"><br><button class=b>Save password</button></form>')
+
+
 class App:
     def __init__(self, cfg: Config, store: Store, discord: DiscordApi | None = None,
                  foundry: "Foundry | None" = None):
@@ -491,6 +498,39 @@ class App:
         ck = (f"{GATE_COOKIE}={sign(claims, self.cfg.session_secret)}; Path=/; HttpOnly; Secure; "
               f"SameSite=Lax; Max-Age={BACKUP_HOURS * 3600}")
         return 303, [("Location", "/_gate/enter"), ("Set-Cookie", ck)], b""
+
+    def is_owner(self, sess: dict | None) -> bool:
+        """A Discord-verified owner. A backup-password session is deliberately not one here."""
+        return bool(sess) and sess["uid"] in self.cfg.owner_ids
+
+    def menu(self, sess: dict | None, title: str = "Sign-in options", body: str = "How do you want to sign in?"):
+        extra = MENU
+        if self.is_owner(sess):
+            extra += '<br><a class="b g" href="/_gate/password">Set backup password</a>'
+        return page(title, body, extra)
+
+    def left_game(self, referer: str | None) -> bool:
+        """Foundry's Log Out just navigates from /game to /join, which lands on /_gate/enter."""
+        u = urllib.parse.urlparse(referer or "")
+        return f"{u.scheme}://{u.netloc}" == self.cfg.public_base_url and u.path == "/game"
+
+    def password_page(self, sess: dict | None, message: str = "At least 12 characters.", status: int = 200):
+        if not self.is_owner(sess):
+            return 403, [], page("Owner only", "Sign in with the owner's Discord account first.", MENU_LINK)
+        return status, [], page("Set backup password", message, SET_PASSWORD_FORM + "<br>" + MENU_LINK)
+
+    def set_password(self, sess: dict | None, password: str, again: str, origin: str | None):
+        if not self.is_owner(sess):
+            return self.password_page(sess)
+        if origin != self.cfg.public_base_url:
+            return self.password_page(sess, "That request didn't come from this site.", 403)
+        if len(password) < BACKUP_MIN_LEN:
+            return self.password_page(sess, "Too short: use at least 12 characters. Nothing changed.", 400)
+        if password != again:
+            return self.password_page(sess, "Those didn't match. Nothing changed.", 400)
+        self.store.set_backup_hash(hash_password(password))
+        self.store.audit(sess["uid"], sess.get("name", ""), "backup_password_set")
+        return 200, [], page("Saved", "The backup password is set.", MENU_LINK)
 
     def authorize_url(self, state: str, prompt: str = "none") -> str:
         q = urllib.parse.urlencode({
@@ -614,7 +654,9 @@ def make_handler(app: App):
                 url = app.authorize_url(state, "consent" if "switch" in q else "none")
                 return self._send(302, [("Location", url), ("Set-Cookie", ck)])
             if u.path == "/_gate/menu":
-                return self._send(200, [], page("Sign-in options", "How do you want to sign in?", MENU))
+                return self._send(200, [], app.menu(app.session_from(cookie)))
+            if u.path == "/_gate/password":
+                return self._send(*app.password_page(app.session_from(cookie)))
             if u.path == "/_gate/backup":
                 return self._send(200, [], page("Backup sign-in", "For the site owner when Discord isn't working.",
                                                 BACKUP_FORM + "<br>" + MENU_LINK))
@@ -624,17 +666,20 @@ def make_handler(app: App):
                 sc = c[STATE_COOKIE].value if STATE_COOKIE in c else None
                 return self._send(*app.callback(q.get("code", [None])[0], q.get("state", [None])[0], sc))
             if u.path == "/_gate/enter":
+                if app.left_game(self.headers.get("Referer")):
+                    return self._send(302, [("Location", "/_gate/logout")])
                 s = app.session_from(cookie)
                 if not s:
                     return self._send(302, [("Location", "/_gate/login")])
                 return self._send(*app.enter(s))
             if u.path == "/_gate/logout":
                 ck = f"{GATE_COOKIE}=; Path=/; Max-Age=0"
-                return self._send(200, [("Set-Cookie", ck)], page("Signed out", "You've been signed out.", MENU))
+                return self._send(200, [("Set-Cookie", ck)], app.menu(None, "Signed out", "You've been signed out."))
             self._send(404, [], page("Not found", ""))
 
         def do_POST(self):
-            if urllib.parse.urlparse(self.path).path != "/_gate/backup":
+            path = urllib.parse.urlparse(self.path).path
+            if path not in ("/_gate/backup", "/_gate/password"):
                 return self._send(404, [], page("Not found", ""))
             try:
                 length = int(self.headers.get("Content-Length", "0"))
@@ -643,6 +688,10 @@ def make_handler(app: App):
             if not 0 <= length <= 4096:
                 return self._send(400, [], page("Bad request", ""))
             form = urllib.parse.parse_qs(self.rfile.read(length).decode("utf-8", "replace"))
+            if path == "/_gate/password":
+                return self._send(*app.set_password(
+                    app.session_from(self.headers.get("Cookie", "")), form.get("password", [""])[0],
+                    form.get("again", [""])[0], self.headers.get("Origin")))
             addr = self.headers.get("X-Forwarded-For", self.client_address[0])
             self._send(*app.backup_login(form.get("password", [""])[0], self.headers.get("Origin"), addr))
 
