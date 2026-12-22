@@ -45,3 +45,17 @@ If Discord or the gate is down, reach Foundry directly over SSH and use a Foundr
     ssh -N -L 30000:127.0.0.1:30000 root@YOUR_SERVER
 
 then open http://localhost:30000.
+
+## Sign-in menu and backup password
+
+`/_gate/menu` has buttons for Discord sign-in, switching Discord account, backup password, Foundry's own
+password screen (`/join?manual`) and sign out (`/_gate/logout`).
+
+The backup sign-in works without Discord and is **off until you set a password** on the server
+(12+ characters, stored as a salted scrypt hash):
+
+    docker exec -it vtt-gate python3 /app/vtt_gate.py set-backup-password
+    docker exec -it vtt-gate python3 /app/vtt_gate.py clear-backup-password   # turn it off again
+
+It grants Gamemaster in the running world for 4 hours. Wrong guesses are limited to 5 per address
+(30 in total) per 15 minutes. It is a password on a public page, so make it long and unique.

@@ -74,6 +74,28 @@ class T(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn(b'href="/setup"', body)
 
+    def test_backup_login(self):
+        f = FakeFoundry(world="unlisted"); a = self.app([], foundry=f)
+        origin = "https://vtt.example.net"
+        self.assertEqual(a.backup_login("x", origin, "ip")[0], 403)          # disabled until set
+        a.store.set_backup_hash(g.hash_password("correct horse battery"))
+        self.assertEqual(a.backup_login("nope", origin, "ip")[0], 403)
+        self.assertEqual(a.backup_login("correct horse battery", "https://evil.example", "ip")[0], 403)
+        status, headers, _ = a.backup_login("correct horse battery", origin, "ip")
+        self.assertEqual(status, 303)
+        sess = a.session_from(dict(headers)["Set-Cookie"].split(";")[0])
+        self.assertEqual(a.enter(sess)[0], 200)
+        self.assertEqual(f.created, [("Backup GM", 4)])
+        a.store.set_backup_hash(None)
+        self.assertEqual(a.enter(sess)[0], 403)
+
+    def test_backup_login_is_throttled(self):
+        a = self.app([])
+        a.store.set_backup_hash(g.hash_password("correct horse battery"))
+        for _ in range(5):
+            self.assertEqual(a.backup_login("no", "https://vtt.example.net", "ip")[0], 403)
+        self.assertEqual(a.backup_login("correct horse battery", "https://vtt.example.net", "ip")[0], 429)
+
     def test_first_login_autocreates_then_reuses(self):
         f = FakeFoundry(); a = self.app(["GATE", "SQUAD"], foundry=f)
         sess = self.session(a)

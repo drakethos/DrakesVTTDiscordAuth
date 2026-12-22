@@ -4,6 +4,8 @@ Newest first. Each entry: what changed, why, how it was verified. Keep it honest
 record failures and unverified assumptions too.
 
 ## 2026-12-22
+- **Sign-in menu and backup login**: `/_gate/menu`, account switching (`?switch=1`, Discord consent screen), and `/_gate/backup`, a Discord-free owner password that is disabled until set from the server. 17 mock tests pass; deployed. Checked publicly: menu and backup pages load, a POST is refused while no password is set. Not yet tried with a real password.
+- **Auto login from the join screen**: nginx sends `GET /join` to `/_gate/enter`; `/join?manual` and the form POST still reach Foundry. `nginx -t` passed before reload; previous site file kept as `the site file.pre-autologin.bak`.
 - **Owner access**: new `owner_user_ids` (Discord user IDs) makes the maintainer Gamemaster in whatever world is running, skipping role checks, so new or unlisted worlds cannot lock them out. 15 mock tests pass; deployed with one owner, `/healthz` 200. SSH tunnel to port 30000 answers `/join` (not yet tried in a browser). Known gap: a visitor who already holds a gate cookie reaches Foundry's own join screen from `/`; `/_gate/enter` logs them in.
 - **Locked out after switching worlds**: Foundry was running a second test world that had no entry in the gate config, so sign-in ended on "Game not running". Added that world on the live server for GM roles only (empty `role_id` admits no players). Previous config kept as `a config backup`. Checked: `/healthz` 200, GateBot lookup and login work in that world. Each world people should reach needs its own `games[]` entry.
 

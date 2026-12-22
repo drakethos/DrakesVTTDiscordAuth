@@ -23,6 +23,7 @@ CLI
 from __future__ import annotations
 
 import base64
+import getpass
 import hashlib
 import hmac
 import json
@@ -42,6 +43,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 DISCORD_API = "https://discord.com/api/v10"
 GATE_COOKIE = "dwvtt_gate"
 STATE_COOKIE = "dwvtt_state"
+BACKUP_UID = "backup"  # not a number, so it can never collide with a Discord user id
+BACKUP_HOURS = 4
+BACKUP_MIN_LEN = 12
 
 
 # ---------------------------------------------------------------- config
@@ -108,6 +112,40 @@ class Config:
         return out
 
 
+# ---------------------------------------------------------------- backup password
+def hash_password(password: str, salt: bytes | None = None) -> str:
+    salt = salt or secrets.token_bytes(16)
+    key = hashlib.scrypt(password.encode(), salt=salt, n=2**14, r=8, p=1, dklen=32)
+    return f"{salt.hex()}${key.hex()}"
+
+
+def check_password(password: str, stored: str) -> bool:
+    salt = bytes.fromhex(stored.split("$", 1)[0])
+    return hmac.compare_digest(hash_password(password, salt), stored)
+
+
+class Throttle:
+    """Failed-attempt limit: a few per address, and a larger total across all addresses."""
+
+    def __init__(self, per_key: int = 5, total: int = 30, window: int = 900):
+        self.per_key, self.total, self.window, self.fails = per_key, total, window, []
+        self._lock = threading.Lock()
+
+    def allow(self, key: str) -> bool:
+        """Counts the attempt up front, so parallel guesses can't slip past the limit."""
+        with self._lock:
+            now = time.time()
+            self.fails = [(t, k) for t, k in self.fails if now - t < self.window]
+            if len(self.fails) >= self.total or sum(k == key for _, k in self.fails) >= self.per_key:
+                return False
+            self.fails.append((now, key))
+            return True
+
+    def clear(self, key: str) -> None:
+        with self._lock:
+            self.fails = [(t, k) for t, k in self.fails if k != key]
+
+
 # ---------------------------------------------------------------- signed tokens
 def _b64(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
@@ -153,6 +191,7 @@ class Store:
               PRIMARY KEY (discord_id, world));
             CREATE TABLE IF NOT EXISTS logins (
               discord_id TEXT, username TEXT, ts INTEGER, outcome TEXT);
+            CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
             """
         )
         try:  # databases created before roles were tracked
@@ -169,6 +208,17 @@ class Store:
             "foundry_role=excluded.foundry_role",
             (discord_id, world, user_id, name, role),
         )
+        self.db.commit()
+
+    def backup_hash(self) -> str | None:
+        row = self.db.execute("SELECT value FROM settings WHERE key='backup_password'").fetchone()
+        return row[0] if row else None
+
+    def set_backup_hash(self, value: str | None) -> None:
+        if value is None:
+            self.db.execute("DELETE FROM settings WHERE key='backup_password'")
+        else:
+            self.db.execute("INSERT OR REPLACE INTO settings VALUES ('backup_password', ?)", (value,))
         self.db.commit()
 
     def unlink(self, discord_id: str, world: str) -> int:
@@ -372,7 +422,10 @@ PAGE = """<!doctype html><meta charset=utf-8><meta name=viewport content="width=
 <title>{title}</title><style>body{{font:16px system-ui;background:#14110f;color:#eee;display:grid;
 place-items:center;min-height:100vh;margin:0}}main{{max-width:30rem;padding:2rem;text-align:center}}
 a.b{{display:inline-block;margin-top:1rem;padding:.7rem 1.2rem;background:#5865f2;color:#fff;
-border-radius:6px;text-decoration:none}}</style><main><h1>{title}</h1><p>{body}</p>{extra}</main>"""
+border-radius:6px;text-decoration:none}}
+.b{{border:0;font:inherit;cursor:pointer;min-width:15rem}}a.g{{background:#444}}
+input{{font:inherit;padding:.6rem;width:15rem;border-radius:6px;border:1px solid #555;background:#222;color:#eee}}
+button.b{{display:inline-block;margin-top:1rem;padding:.7rem 1.2rem;background:#5865f2;color:#fff;border-radius:6px}}</style><main><h1>{title}</h1><p>{body}</p>{extra}</main>"""
 
 
 ENTER_PAGE = (b"<!doctype html><meta charset=utf-8><meta http-equiv=refresh content='0;url=/game'>"
@@ -386,6 +439,16 @@ def page(title: str, body: str, extra: str = "") -> bytes:
     return PAGE.format(title=esc(title), body=esc(body), extra=extra).encode()
 
 
+MENU = ('<a class=b href="/_gate/login">Sign in with Discord</a><br>'
+        '<a class="b g" href="/_gate/login?switch=1">Use a different Discord account</a><br>'
+        '<a class="b g" href="/_gate/backup">Backup password sign-in</a><br>'
+        '<a class="b g" href="/join?manual">Foundry password screen</a><br>'
+        '<a class="b g" href="/_gate/logout">Sign out</a>')
+MENU_LINK = '<a class="b g" href="/_gate/menu">Sign-in options</a>'
+BACKUP_FORM = ('<form method=post action="/_gate/backup"><input type=password name=password required autofocus '
+               'autocomplete=current-password aria-label="Backup password"><br><button class=b>Sign in</button></form>')
+
+
 class App:
     def __init__(self, cfg: Config, store: Store, discord: DiscordApi | None = None,
                  foundry: "Foundry | None" = None):
@@ -393,6 +456,7 @@ class App:
         self.discord = discord or DiscordApi(cfg)
         self.foundry = foundry or Foundry(cfg)
         self._lock = threading.Lock()
+        self.throttle = Throttle()
 
     def session_from(self, cookie_header: str) -> dict | None:
         c = cookies.SimpleCookie()
@@ -404,11 +468,35 @@ class App:
             return None
         return verify(c[GATE_COOKIE].value, self.cfg.session_secret)
 
-    def authorize_url(self, state: str) -> str:
+    def backup_login(self, password: str, origin: str | None, addr: str):
+        """Sign in without Discord. Disabled until a password is set from the server."""
+        def fail(status, message):
+            return status, [], page("Backup sign-in", message, BACKUP_FORM + "<br>" + MENU_LINK)
+
+        stored = self.store.backup_hash()
+        if not stored:
+            return fail(403, "No backup password has been set on the server.")
+        if origin != self.cfg.public_base_url:
+            return fail(403, "That request didn't come from this site.")
+        if not self.throttle.allow(addr):
+            self.store.audit(BACKUP_UID, addr, "backup_throttled")
+            return fail(429, "Too many attempts. Wait 15 minutes.")
+        if not check_password(password, stored):
+            self.store.audit(BACKUP_UID, addr, "backup_bad_password")
+            return fail(403, "Wrong password.")
+        self.throttle.clear(addr)
+        self.store.audit(BACKUP_UID, addr, "ok:backup")
+        claims = {"uid": BACKUP_UID, "name": "Backup GM", "worlds": [], "roles": {},
+                  "exp": time.time() + BACKUP_HOURS * 3600}
+        ck = (f"{GATE_COOKIE}={sign(claims, self.cfg.session_secret)}; Path=/; HttpOnly; Secure; "
+              f"SameSite=Lax; Max-Age={BACKUP_HOURS * 3600}")
+        return 303, [("Location", "/_gate/enter"), ("Set-Cookie", ck)], b""
+
+    def authorize_url(self, state: str, prompt: str = "none") -> str:
         q = urllib.parse.urlencode({
             "client_id": self.cfg.client_id, "redirect_uri": self.cfg.redirect_uri,
             "response_type": "code", "scope": "identify guilds.members.read",
-            "state": state, "prompt": "none"})
+            "state": state, "prompt": prompt})
         return f"https://discord.com/oauth2/authorize?{q}"
 
     def callback(self, code: str | None, state: str | None, state_cookie: str | None):
@@ -428,16 +516,16 @@ class App:
             member = member or {}
         if member is None:
             self.store.audit(uid, uname, "not_in_guild")
-            return 403, [], page("Not a member", "Your Discord account isn't in the Drake's Workshop server.")
+            return 403, [], page("Not a member", "Your Discord account isn't in the Drake's Workshop server.", MENU_LINK)
         games = self.cfg.game_for_roles(member.get("roles", []))
         roles = member.get("roles", [])
         if not owner and self.cfg.gate_role_id and self.cfg.gate_role_id not in roles:
             self.store.audit(uid, uname, "no_gate_role")
             return 403, [], page("No access", "This site is for approved Drake's Workshop members only. "
-                                 "Ask in the Discord server for access.")
+                                 "Ask in the Discord server for access.", MENU_LINK)
         if not owner and not games:
             self.store.audit(uid, uname, "no_role")
-            return 403, [], page("No access", "You don't have a role that unlocks a game. Ask in the Discord server.")
+            return 403, [], page("No access", "You don't have a role that unlocks a game. Ask in the Discord server.", MENU_LINK)
         self.store.audit(uid, uname, "ok:owner" if owner else "ok:" + ",".join(g["world"] for g in games))
         claims = {"uid": uid, "name": uname, "worlds": [g["world"] for g in games],
                   "roles": {g["world"]: g["effective_role"] for g in games},
@@ -450,7 +538,12 @@ class App:
         """Log the player into Foundry, creating their Foundry user on first visit."""
         active = self.foundry.active_world()
         game = next((g for g in self.cfg.games if g["world"] in sess["worlds"] and g["world"] == active), None)
-        owner = sess["uid"] in self.cfg.owner_ids
+        if sess["uid"] == BACKUP_UID:
+            if not self.store.backup_hash():  # clearing the password also ends backup sessions
+                return 403, [], page("Backup sign-in is off", "Sign in with Discord.", MENU_LINK)
+            owner = True
+        else:
+            owner = sess["uid"] in self.cfg.owner_ids
         if owner:
             if not active:
                 return 200, [], page("No world is running", "Open Foundry's setup screen to launch one. "
@@ -459,7 +552,7 @@ class App:
             game = {"world": active, "foundry_role": 4}
         if not game:
             return 503, [], page("Game not running",
-                                 "The world for your game isn't running right now. Ask the GM to launch it.")
+                                 "The world for your game isn't running right now. Ask the GM to launch it.", MENU_LINK)
         world = game["world"]
         try:
             with self._lock:  # one provisioning at a time; avoids duplicate users on double-click
@@ -518,7 +611,13 @@ def make_handler(app: App):
             if u.path == "/_gate/login":
                 state = secrets.token_urlsafe(24)
                 ck = f"{STATE_COOKIE}={state}; Path=/_gate; HttpOnly; Secure; SameSite=Lax; Max-Age=600"
-                return self._send(302, [("Location", app.authorize_url(state)), ("Set-Cookie", ck)])
+                url = app.authorize_url(state, "consent" if "switch" in q else "none")
+                return self._send(302, [("Location", url), ("Set-Cookie", ck)])
+            if u.path == "/_gate/menu":
+                return self._send(200, [], page("Sign-in options", "How do you want to sign in?", MENU))
+            if u.path == "/_gate/backup":
+                return self._send(200, [], page("Backup sign-in", "For the site owner when Discord isn't working.",
+                                                BACKUP_FORM + "<br>" + MENU_LINK))
             if u.path == "/_gate/callback":
                 c = cookies.SimpleCookie()
                 c.load(cookie)
@@ -531,9 +630,21 @@ def make_handler(app: App):
                 return self._send(*app.enter(s))
             if u.path == "/_gate/logout":
                 ck = f"{GATE_COOKIE}=; Path=/; Max-Age=0"
-                return self._send(200, [("Set-Cookie", ck)], page("Signed out", "You've been signed out.",
-                                                                  '<a class=b href="/">Sign in again</a>'))
+                return self._send(200, [("Set-Cookie", ck)], page("Signed out", "You've been signed out.", MENU))
             self._send(404, [], page("Not found", ""))
+
+        def do_POST(self):
+            if urllib.parse.urlparse(self.path).path != "/_gate/backup":
+                return self._send(404, [], page("Not found", ""))
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                length = -1
+            if not 0 <= length <= 4096:
+                return self._send(400, [], page("Bad request", ""))
+            form = urllib.parse.parse_qs(self.rfile.read(length).decode("utf-8", "replace"))
+            addr = self.headers.get("X-Forwarded-For", self.client_address[0])
+            self._send(*app.backup_login(form.get("password", [""])[0], self.headers.get("Origin"), addr))
 
     return H
 
@@ -558,6 +669,21 @@ def main(argv: list[str]) -> int:
     if cmd == "list":
         for r in store.all_links():
             print(r["discord_id"], r["world"], r["foundry_user_id"], r["foundry_name"])
+        return 0
+    if cmd == "set-backup-password":
+        first = getpass.getpass(f"New backup password ({BACKUP_MIN_LEN}+ characters): ")
+        if len(first) < BACKUP_MIN_LEN:
+            print("too short; nothing changed")
+            return 1
+        if getpass.getpass("Type it again: ") != first:
+            print("they don't match; nothing changed")
+            return 1
+        store.set_backup_hash(hash_password(first))
+        print("backup password set")
+        return 0
+    if cmd == "clear-backup-password":
+        store.set_backup_hash(None)
+        print("backup sign-in disabled")
         return 0
     if cmd == "serve":
         probs = cfg.problems()
