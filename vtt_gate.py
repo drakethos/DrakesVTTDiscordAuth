@@ -45,7 +45,7 @@ GATE_COOKIE = "dwvtt_gate"
 STATE_COOKIE = "dwvtt_state"
 BACKUP_UID = "backup"  # not a number, so it can never collide with a Discord user id
 BACKUP_HOURS = 4
-BACKUP_MIN_LEN = 12
+BACKUP_MIN_LEN = 8
 
 
 # ---------------------------------------------------------------- config
@@ -514,7 +514,7 @@ class App:
         u = urllib.parse.urlparse(referer or "")
         return f"{u.scheme}://{u.netloc}" == self.cfg.public_base_url and u.path == "/game"
 
-    def password_page(self, sess: dict | None, message: str = "At least 12 characters.", status: int = 200):
+    def password_page(self, sess: dict | None, message: str = f"At least {BACKUP_MIN_LEN} characters.", status: int = 200):
         if not self.is_owner(sess):
             return 403, [], page("Owner only", "Sign in with the owner's Discord account first.", MENU_LINK)
         return status, [], page("Set backup password", message, SET_PASSWORD_FORM + "<br>" + MENU_LINK)
@@ -525,7 +525,7 @@ class App:
         if origin != self.cfg.public_base_url:
             return self.password_page(sess, "That request didn't come from this site.", 403)
         if len(password) < BACKUP_MIN_LEN:
-            return self.password_page(sess, "Too short: use at least 12 characters. Nothing changed.", 400)
+            return self.password_page(sess, f"Too short: use at least {BACKUP_MIN_LEN} characters. Nothing changed.", 400)
         if password != again:
             return self.password_page(sess, "Those didn't match. Nothing changed.", 400)
         self.store.set_backup_hash(hash_password(password))
