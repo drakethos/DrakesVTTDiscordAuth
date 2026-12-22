@@ -4,6 +4,7 @@ Newest first. Each entry: what changed, why, how it was verified. Keep it honest
 record failures and unverified assumptions too.
 
 ## 2026-12-21
+- **GM role enabled** on the live server: set `gm_role_id` on the test world game in the server's `config.json` (real ID stays on the server; previous file kept as `config.json.pre-gm.bak`) and restarted the gate. Verified `/healthz` 200 and public requests still redirect to login. Not yet verified: a sign-in by a member holding the GM role.
 - **GM mapping**: per-game `gm_role_id`. Holding it makes the player's Foundry user a Gamemaster (role 4); it also
   grants entry to that game by itself. Roles are reconciled on every login (promote/demote via socket `update`),
   and the player's role is stored in the `players` table (auto-migrated). Needs the Discord GM role id in the
