@@ -3,6 +3,9 @@
 Newest first. Each entry: what changed, why, how it was verified. Keep it honest —
 record failures and unverified assumptions too.
 
+## 2026-12-22
+- **Locked out after switching worlds**: Foundry was running a second test world that had no entry in the gate config, so sign-in ended on "Game not running". Added that world on the live server for GM roles only (empty `role_id` admits no players). Previous config kept as `a config backup`. Checked: `/healthz` 200, GateBot lookup and login work in that world. Each world people should reach needs its own `games[]` entry.
+
 ## 2026-12-21
 - **Several GM roles per game**: `gm_role_id` now accepts a list, so a second GM role could be added on the live server (IDs stay there). 13 mock tests pass; deployed, `/healthz` 200, parsed config shows 2 GM roles, public requests still redirect to login. Previous code kept on the server as `vtt_gate.py.prev`. Not yet verified: a real sign-in with a GM role.
 - **GM role enabled** on the live server: set `gm_role_id` on the test world game in the server's `config.json` (real ID stays on the server; previous file kept as `config.json.pre-gm.bak`) and restarted the gate. Verified `/healthz` 200 and public requests still redirect to login. Not yet verified: a sign-in by a member holding the GM role.
