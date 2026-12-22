@@ -82,6 +82,14 @@ class T(unittest.TestCase):
         a.enter(self.session(a))
         self.assertEqual(f.created, [("Bob", 4)])
 
+    def test_several_gm_roles(self):
+        raw = {**RAW, "games": [{**RAW["games"][0], "gm_role_id": ["GM", "DM"]}]}
+        cfg = g.Config(raw, env=ENV)
+        for role in ("GM", "DM"):
+            self.assertEqual(cfg.game_for_roles([role])[0]["effective_role"], 4)
+        self.assertEqual(cfg.game_for_roles(["SQUAD"])[0]["effective_role"], 1)
+        self.assertEqual(cfg.game_for_roles(["OTHER"]), [])
+
     def test_promotion_updates_existing_user(self):
         f = FakeFoundry()
         a = self.app(["GATE", "SQUAD"], foundry=f); a.enter(self.session(a))        # joins as player

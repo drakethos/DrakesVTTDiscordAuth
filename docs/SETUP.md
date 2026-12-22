@@ -25,3 +25,10 @@ Prereqs: Foundry VTT running in Docker on localhost only, a reverse proxy with t
 
 No per-world or per-player manual steps exist after this. Add a game = add an entry to
 `config.json` and restart the gate.
+
+## Gamemaster roles (optional)
+
+Add `gm_role_id` to a game in `config.json`: one Discord role ID, or a list such as
+`["ACTIVE_GM_ROLE_ID", "GM_ROLE_ID"]`. Members holding any of them sign in as Foundry Gamemaster.
+Roles are re-checked at each sign-in, so removing the role demotes the player at their next login.
+Restart the gate after editing the config.

@@ -45,6 +45,12 @@ STATE_COOKIE = "dwvtt_state"
 
 
 # ---------------------------------------------------------------- config
+def _role_list(value) -> list[str]:
+    """`gm_role_id` may be one Discord role ID or a list of them."""
+    values = value if isinstance(value, list) else [value]
+    return [str(v) for v in values if v]
+
+
 class Config:
     def __init__(self, raw: dict, env: dict | None = None):
         env = os.environ if env is None else env
@@ -60,7 +66,7 @@ class Config:
         self.games = [
             {"name": g["name"], "world": g["world"], "role_id": str(g["role_id"]),
              "foundry_role": int(g.get("foundry_role", 1)),
-             "gm_role_id": str(g.get("gm_role_id", ""))}
+             "gm_role_ids": _role_list(g.get("gm_role_id"))}
             for g in raw["games"]
         ]
         self.gate_user = raw.get("foundry_gate_user", "GateBot")
@@ -90,11 +96,11 @@ class Config:
 
     def game_for_roles(self, roles: list[str]) -> list[dict]:
         """Games the member can enter, each with `effective_role` (Foundry role): Gamemaster (4)
-        if they hold the game's GM role, otherwise the game's normal player role."""
+        if they hold any of the game's GM roles, otherwise the game's normal player role."""
         have = set(roles)
         out = []
         for g in self.games:
-            gm = bool(g["gm_role_id"]) and g["gm_role_id"] in have
+            gm = bool(have.intersection(g["gm_role_ids"]))
             if gm or g["role_id"] in have:
                 out.append({**g, "effective_role": 4 if gm else g["foundry_role"]})
         return out
