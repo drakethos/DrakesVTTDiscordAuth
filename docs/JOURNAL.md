@@ -4,6 +4,7 @@ Newest first. Each entry: what changed, why, how it was verified. Keep it honest
 record failures and unverified assumptions too.
 
 ## 2026-12-22
+- **Nothing site-specific in the repo**: every Discord ID and role now lives in `config.json` (not committed), with roles named once under `roles`; page text uses `site_name`. Addresses and world names removed from this journal.
 - **Backup password minimum** lowered from 12 to 8 characters at the maintainer's request; the guess limit (5 per address, 30 total per 15 minutes) is unchanged.
 - **Confirmed in a browser** by the maintainer: Foundry's Log Out staying signed out. Correction: no backup password had actually been saved (server check: none stored, form never submitted), so the password form and backup sign-in are still untried.
 - **Logout and password form**: Foundry's Log Out was signing the player straight back in (auto login from `/join`); the gate now sends a `/join` visit coming from `/game` to `/_gate/logout`. Owners can set the backup password at `/_gate/password` (Discord owner session only, same-origin POST). 19 mock tests pass; deployed. Checked publicly with a simulated Referer; not yet tried from Foundry's button in a browser.

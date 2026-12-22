@@ -1,18 +1,27 @@
 {
   "public_base_url": "https://vtt.example.com",
+  "site_name": "Example Gaming",
   "foundry_url": "http://127.0.0.1:30000",
   "listen_host": "127.0.0.1",
   "listen_port": 8790,
   "db_path": "/data/gate.db",
   "session_hours": 12,
-  "discord_guild_id": "YOUR_GUILD_ID",
+  "discord_guild_id": "YOUR_DISCORD_SERVER_ID",
   "owner_user_ids": [],
-  "gate_role_id": "ROLE_ID_REQUIRED_FOR_ANY_ACCESS",
+  "roles": {
+    "access": "ROLE_ID_REQUIRED_FOR_ANY_ACCESS",
+    "players": "PLAYER_ROLE_ID",
+    "gm": "GM_ROLE_ID"
+  },
+  "gate_role": "access",
   "games": [
     {
       "name": "Example Game",
       "world": "your-world-id",
-      "role_id": "GAME_ROLE_ID",
+      "player_role": "players",
+      "gm_roles": [
+        "gm"
+      ],
       "foundry_role": 1
     }
   ]

@@ -25,9 +25,9 @@ browser ──► nginx ──auth_request──► vtt-gate  /_gate/check  (val
 
 ## Access model
 
-1. **Gate role** (`gate_role_id`): required to get past authentication at all.
-2. **Game role** (`games[].role_id`): maps a member to a world. Several games = several entries.
-3. A game may set `gm_role_id` (one Discord role ID or a list). Holding any of them makes the player a
+1. **Gate role** (`gate_role`): required to get past authentication at all.
+2. **Game role** (`games[].player_role`): maps a member to a world. Several games = several entries.
+3. A game may set `gm_roles` (names from the `roles` list). Holding any of them makes the player a
    Foundry Gamemaster and admits them without the player role (the site-wide gate role is still required).
    Planned: further tiers such as Assistant GM
    (`games[].foundry_role` already exists; default 1 = Player).

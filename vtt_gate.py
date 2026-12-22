@@ -64,15 +64,20 @@ class Config:
         self.listen_port = int(raw.get("listen_port", 8790))
         self.db_path = raw.get("db_path", "gate.db")
         self.session_hours = float(raw.get("session_hours", 12))
+        self.site_name = raw.get("site_name", "game")
+        # Every Discord ID lives in this file. Roles are named once in `roles` and referred to by name.
         self.guild_id = str(raw["discord_guild_id"])
+        self.roles = {k: str(v) for k, v in raw.get("roles", {}).items()}
+        self.unknown_roles: list[str] = []
         # Site-wide gate: without this role you never get past authentication.
-        self.gate_role_id = str(raw.get("gate_role_id", ""))
+        self.gate_role_id = self._role(raw.get("gate_role", raw.get("gate_role_id", "")))
         # Owners (Discord USER ids, not roles): Gamemaster in whichever world is running.
         self.owner_ids = _role_list(raw.get("owner_user_ids"))
         self.games = [
-            {"name": g["name"], "world": g["world"], "role_id": str(g["role_id"]),
+            {"name": g.get("name", g["world"]), "world": g["world"],
+             "role_id": self._role(g.get("player_role", g.get("role_id", ""))),  # empty: GMs only
              "foundry_role": int(g.get("foundry_role", 1)),
-             "gm_role_ids": _role_list(g.get("gm_role_id"))}
+             "gm_role_ids": [self._role(r) for r in _role_list(g.get("gm_roles", g.get("gm_role_id")))]}
             for g in raw["games"]
         ]
         self.gate_user = raw.get("foundry_gate_user", "GateBot")
@@ -81,6 +86,15 @@ class Config:
         self.client_id = env.get("DISCORD_CLIENT_ID", "")
         self.client_secret = env.get("DISCORD_CLIENT_SECRET", "")
         self.session_secret = env.get("VTT_GATE_SESSION_SECRET", "")
+
+    def _role(self, ref) -> str:
+        """A role name from `roles`, or a raw Discord role ID."""
+        ref = str(ref or "")
+        if ref in self.roles:
+            return self.roles[ref]
+        if ref and self.roles and not ref.isdigit():
+            self.unknown_roles.append(ref)
+        return ref
 
     @property
     def redirect_uri(self) -> str:
@@ -97,7 +111,9 @@ class Config:
         if not self.gate_password:
             out.append("FOUNDRY_GATE_PASSWORD not set (password of the GateBot GM user)")
         if not self.gate_role_id:
-            out.append("gate_role_id not set: any guild member with a game role could enter")
+            out.append("gate_role not set: any guild member with a game role could enter")
+        out += [f"role name '{r}' is not listed under 'roles'" for r in self.unknown_roles]
+        out += [f"roles.{k} is not a Discord ID" for k, v in self.roles.items() if not v.isdigit()]
         return out
 
     def game_for_roles(self, roles: list[str]) -> list[dict]:
@@ -556,12 +572,12 @@ class App:
             member = member or {}
         if member is None:
             self.store.audit(uid, uname, "not_in_guild")
-            return 403, [], page("Not a member", "Your Discord account isn't in the Drake's Workshop server.", MENU_LINK)
+            return 403, [], page("Not a member", f"Your Discord account isn't in the {self.cfg.site_name} Discord server.", MENU_LINK)
         games = self.cfg.game_for_roles(member.get("roles", []))
         roles = member.get("roles", [])
         if not owner and self.cfg.gate_role_id and self.cfg.gate_role_id not in roles:
             self.store.audit(uid, uname, "no_gate_role")
-            return 403, [], page("No access", "This site is for approved Drake's Workshop members only. "
+            return 403, [], page("No access", f"This site is for approved {self.cfg.site_name} members only. "
                                  "Ask in the Discord server for access.", MENU_LINK)
         if not owner and not games:
             self.store.audit(uid, uname, "no_role")

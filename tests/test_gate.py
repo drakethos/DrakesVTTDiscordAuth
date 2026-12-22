@@ -116,6 +116,23 @@ class T(unittest.TestCase):
         for ref in (None, "", "https://vtt.example.net/setup", "https://evil.example/game"):
             self.assertFalse(a.left_game(ref))
 
+    def test_roles_are_named_once_and_referred_to_by_name(self):
+        raw = {**RAW, "roles": {"access": "11", "players": "22", "gm": "33"}, "gate_role": "access",
+               "games": [{"world": "w1", "player_role": "players", "gm_roles": ["gm"]},
+                         {"world": "w2", "gm_roles": ["gm"]}]}
+        cfg = g.Config(raw, env=ENV)
+        self.assertEqual(cfg.gate_role_id, "11")
+        self.assertEqual([x["world"] for x in cfg.game_for_roles(["22"])], ["w1"])
+        self.assertEqual([x["effective_role"] for x in cfg.game_for_roles(["33"])], [4, 4])
+        self.assertEqual(cfg.problems(), [])
+        bad = g.Config({**raw, "gate_role": "acess"}, env=ENV).problems()
+        self.assertTrue(any("acess" in p for p in bad))
+
+    def test_example_config_refuses_to_start_unfilled(self):
+        import json
+        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config.example.json")) as f:
+            self.assertTrue(g.Config(json.load(f), env=ENV).problems())
+
     def test_first_login_autocreates_then_reuses(self):
         f = FakeFoundry(); a = self.app(["GATE", "SQUAD"], foundry=f)
         sess = self.session(a)
@@ -167,7 +184,7 @@ class T(unittest.TestCase):
 
     def test_problems(self):
         raw = dict(RAW); raw.pop("gate_role_id")
-        self.assertTrue(any("gate_role_id" in p for p in g.Config(raw, ENV).problems()))
+        self.assertTrue(any("gate_role" in p for p in g.Config(raw, ENV).problems()))
         self.assertTrue(any("FOUNDRY_GATE_PASSWORD" in p for p in g.Config(RAW, {**ENV, "FOUNDRY_GATE_PASSWORD": ""}).problems()))
 
 
