@@ -28,3 +28,6 @@ fragile part of the project. See `docs/UPGRADING.md`.
   redirect that began on another site (e.g. the Discord callback chain): it will not be sent and the player lands
   on /join. Set it on a 200 page and navigate from there.
 - Login rotates the session id; `Set-Cookie` may contain several `session=`/`device-*` cookies — use the last `session=`.
+
+Log out: the client's `logOut()` only sets `window.location.href` to `/join`. Because `/join` auto-logs in,
+the gate treats an `/_gate/enter` request whose `Referer` is `<site>/game` as a logout. Re-check after upgrades.
