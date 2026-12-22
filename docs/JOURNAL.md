@@ -4,7 +4,7 @@ Newest first. Each entry: what changed, why, how it was verified. Keep it honest
 record failures and unverified assumptions too.
 
 ## 2026-12-22
-- **Confirmed in a browser** by the maintainer: setting the backup password at `/_gate/password`, and Foundry's Log Out staying signed out.
+- **Confirmed in a browser** by the maintainer: Foundry's Log Out staying signed out. Correction: no backup password had actually been saved (server check: none stored, form never submitted), so the password form and backup sign-in are still untried.
 - **Logout and password form**: Foundry's Log Out was signing the player straight back in (auto login from `/join`); the gate now sends a `/join` visit coming from `/game` to `/_gate/logout`. Owners can set the backup password at `/_gate/password` (Discord owner session only, same-origin POST). 19 mock tests pass; deployed. Checked publicly with a simulated Referer; not yet tried from Foundry's button in a browser.
 - **Sign-in menu and backup login**: `/_gate/menu`, account switching (`?switch=1`, Discord consent screen), and `/_gate/backup`, a Discord-free owner password that is disabled until set from the server. 17 mock tests pass; deployed. Checked publicly: menu and backup pages load, a POST is refused while no password is set. Not yet tried with a real password.
 - **Auto login from the join screen**: nginx sends `GET /join` to `/_gate/enter`; `/join?manual` and the form POST still reach Foundry. `nginx -t` passed before reload; previous site file kept as `the site file.pre-autologin.bak`.
